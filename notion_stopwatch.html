@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minimal Stopwatch</title>
+<style>
+  :root { color-scheme: light; --ink:#111827; --muted:#8b8f98; --line:#e5e7eb; --soft:#f3f4f6; --paper:#ffffff; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; width:100%; min-height:100%; background:transparent; }
+  body { font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:var(--ink); }
+  .widget { width:min(100%, 560px); margin:0 auto; padding:24px 20px 20px; text-align:center; background:var(--paper); border:1.5px solid var(--line); border-radius:22px; box-shadow:0 2px 5px rgba(17,24,39,.06); }
+  .eyebrow { display:none; }
+  .time { font-variant-numeric:tabular-nums; font-feature-settings:"tnum"; font-size:clamp(48px, 12vw, 72px); font-weight:550; letter-spacing:-.035em; line-height:1.12; white-space:nowrap; color:var(--ink); }
+  .hundredths { display:inline; font-weight:400; color:var(--muted); font-size:.48em; letter-spacing:-.01em; vertical-align:baseline; margin-left:2px; }
+  .controls { display:flex; justify-content:center; gap:12px; margin-top:22px; }
+  button { appearance:none; border:0; border-radius:15px; padding:13px 22px; min-width:112px; background:var(--soft); color:#374151; font-family:inherit; font-size:17px; font-weight:650; cursor:pointer; transition:background .15s ease, transform .08s ease; }
+  button:hover { background:#e9ebef; }
+  button:active { transform:scale(.98); }
+  button:focus-visible { outline:2px solid #6b7280; outline-offset:3px; }
+  button.primary { background:#111827; color:#fff; }
+  button.primary:hover { background:#202938; }
+  button.stop { background:var(--soft); color:#374151; }
+  .sound { display:inline-flex; align-items:center; justify-content:center; gap:7px; margin-top:12px; border:0; padding:5px 8px; min-width:0; color:var(--muted); background:transparent; font-size:12px; font-weight:500; }
+  .sound:hover { background:transparent; color:var(--ink); }
+  .sound svg { width:14px; height:14px; }
+  @media (max-width:380px) { .widget{padding:20px 12px 15px}.controls{gap:8px}button{min-width:0;flex:1;padding:13px 8px;font-size:15px;border-radius:13px} }
+</style>
+</head>
+<body>
+<main class="widget" aria-label="Stopwatch">
+  <div class="eyebrow">STOPWATCH</div>
+  <div class="time" id="display" role="timer" aria-live="off">00:00<span class="hundredths">.00</span></div>
+  <div class="controls">
+    <button class="primary" id="toggle" type="button">Start</button>
+    <button id="reset" type="button">Reset</button>
+    <button class="stop" id="stop" type="button">Stop</button>
+  </div>
+  <button class="sound" id="sound" type="button" aria-pressed="true" title="Toggle sound notification">
+    <svg id="soundIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+    <span id="soundLabel">Sound on</span>
+  </button>
+</main>
+<script>
+(() => {
+  const display = document.getElementById('display');
+  const toggle = document.getElementById('toggle');
+  const reset = document.getElementById('reset');
+  const stop = document.getElementById('stop');
+  const sound = document.getElementById('sound');
+  const soundLabel = document.getElementById('soundLabel');
+  const soundIcon = document.getElementById('soundIcon');
+  let running = false, startedAt = 0, elapsed = 0, raf = 0, soundOn = true, audioContext;
+  const format = ms => {
+    const cs = Math.floor(ms / 10) % 100;
+    const totalSeconds = Math.floor(ms / 1000);
+    const seconds = totalSeconds % 60;
+    const minutes = Math.floor(totalSeconds / 60) % 60;
+    const hours = Math.floor(totalSeconds / 3600);
+    const two = n => String(n).padStart(2, '0');
+    const main = `${two(hours)}:${two(minutes)}:${two(seconds)}`;
+    return `${main}<span class="hundredths">.${two(cs)}</span>`;
+  };
+  function render(now) {
+    if (running) elapsed = now - startedAt;
+    display.innerHTML = format(elapsed);
+    if (running) raf = requestAnimationFrame(render);
+  }
+  function beep() {
+    if (!soundOn) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      audioContext ||= new AudioCtx();
+      if (audioContext.state === 'suspended') audioContext.resume();
+      const osc = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      osc.type = 'sine'; osc.frequency.value = 660;
+      gain.gain.setValueAtTime(0.0001, audioContext.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.12, audioContext.currentTime + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audioContext.currentTime + 0.18);
+      osc.connect(gain); gain.connect(audioContext.destination);
+      osc.start(); osc.stop(audioContext.currentTime + 0.2);
+    } catch (_) { /* Audio may be unavailable in some embedded browsers. */ }
+  }
+  toggle.addEventListener('click', () => {
+    if (!running) {
+      startedAt = performance.now() - elapsed;
+      running = true; toggle.textContent = 'Pause';
+      cancelAnimationFrame(raf); raf = requestAnimationFrame(render);
+    } else {
+      elapsed = performance.now() - startedAt; running = false;
+      cancelAnimationFrame(raf); display.innerHTML = format(elapsed);
+      toggle.textContent = 'Start'; beep();
+    }
+  });
+  stop.addEventListener('click', () => {
+    if (running) elapsed = performance.now() - startedAt;
+    running = false; cancelAnimationFrame(raf);
+    display.innerHTML = format(elapsed); toggle.textContent = 'Start';
+    beep();
+  });
+  reset.addEventListener('click', () => {
+    const keepRunning = running;
+    cancelAnimationFrame(raf); elapsed = 0;
+    if (keepRunning) {
+      startedAt = performance.now();
+      raf = requestAnimationFrame(render);
+    } else {
+    }
+    display.innerHTML = format(0);
+    toggle.textContent = keepRunning ? 'Pause' : 'Start';
+    beep();
+  });
+  sound.addEventListener('click', () => {
+    soundOn = !soundOn; sound.setAttribute('aria-pressed', String(soundOn));
+    soundLabel.textContent = soundOn ? 'Sound on' : 'Sound off';
+    soundIcon.innerHTML = soundOn
+      ? '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>'
+      : '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="m17 9 5 6m0-6-5 6"/>';
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && running) render(performance.now()); });
+  render(performance.now());
+})();
+</script>
+</body>
+</html>
